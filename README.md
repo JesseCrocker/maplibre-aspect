@@ -4,9 +4,9 @@ maplibre-aspect is a plugin to render slope aspect (the compass direction a slop
 
 It is based on [maplibre-contour](https://github.com/onthegomap/maplibre-contour): it fetches, caches and decodes DEM tiles the same way, does the work in a web worker, and can share DEM tiles with maplibre-contour through its `sharedDemProtocolUrl`. Used on its own, it vends the same kind of shared DEM protocol for hillshade and terrain sources.
 
-[Demo](./index.html) | [With maplibre-contour](./contour.html) | [maplibre-gl v6](./maplibre-v6.html)
+[Live example](https://jessecrocker.github.io/maplibre-aspect/) ([code](./index.html)) | [With maplibre-contour](https://jessecrocker.github.io/maplibre-aspect/contour.html) ([code](./contour.html)) | [maplibre-gl v6](https://jessecrocker.github.io/maplibre-aspect/maplibre-v6.html) ([code](./maplibre-v6.html))
 
-To run the demos locally: `npm install && npm run build`, then serve the repository root with any static file server (for example `npx serve .`) and open `index.html`. They use elevation tiles from [Mapterhorn](https://mapterhorn.com).
+The examples use elevation tiles from [Mapterhorn](https://mapterhorn.com). To run them locally: `npm install && npm run build`, then serve the repository root with any static file server (for example `npx serve .`) and open `index.html`.
 
 ## Usage
 
@@ -203,6 +203,7 @@ maplibre-gl v4 and later get aspect tiles as `ImageBitmap`s, with nothing to enc
 - `npm run build` builds `dist/`.
 - `npm run test-build` (after `npm run build`) packs the package, checks it with [arethetypeswrong](https://github.com/arethetypeswrong/arethetypeswrong.github.io), and installs the tarball in `test-project/` to type check, bundle and run it with several module resolutions.
 - `npm run test-browser` (after `npm run build`) loads the demo pages in headless Chrome against live Mapterhorn tiles and checks that aspect tiles render. It needs a local Chrome or Chromium (set `CHROME_PATH`) and network access, so it is not run in CI.
+- `npm run build-site` (after `npm run build`) copies the demo pages and the bundles they load into `_site/`. The [Pages workflow](./.github/workflows/pages.yml) does this on every push to `main` and deploys `_site/` to the [live examples](https://jessecrocker.github.io/maplibre-aspect/), so they always run the code on `main`. Pull requests build the site without deploying it.
 
 # How it works
 
