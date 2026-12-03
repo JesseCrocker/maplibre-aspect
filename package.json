@@ -26,6 +26,7 @@
   },
   "scripts": {
     "build": "rm -rf dist && rollup -c && tsc --project tsconfig.dist.json",
+    "build-site": "rm -rf _site && mkdir -p _site/dist && cp index.html contour.html maplibre-v6.html _site/ && cp dist/index.js dist/index.mjs _site/dist/",
     "test-build": "rm -rf test-project/node_modules test-project/package-lock.json test-project/*.tgz && npm pack --pack-destination test-project && cd test-project && mv maplibre-aspect-*.tgz maplibre-aspect.tgz && attw maplibre-aspect.tgz && npm i && npm test",
     "test-browser": "node scripts/browser-test.mjs",
     "jest": "jest",

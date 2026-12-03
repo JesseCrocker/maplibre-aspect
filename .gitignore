@@ -9,3 +9,4 @@ screenshots
 coverage
 test-project/out
 test-project/*.tgz
+_site
