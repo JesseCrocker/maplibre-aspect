@@ -2,7 +2,10 @@ import { isAborted, onAbort } from "./utils";
 
 interface CacheItem<V> {
   lastUsed: number;
+  /** Requests still waiting for `item` to load, which cancel it once all of them are aborted */
   waiting: number;
+  /** Set once `item` loaded, after which an aborted request no longer cancels or evicts it */
+  loaded?: boolean;
   abortController?: AbortController;
   item: Promise<V>;
 }
@@ -38,12 +41,18 @@ export default class AsyncCache<K, V> {
     if (!entry) {
       const sharedAbortController = new AbortController();
       const value = supplier(key, sharedAbortController);
-      entry = {
+      const created: CacheItem<V> = {
         abortController: sharedAbortController,
         item: value,
         lastUsed: ++num,
         waiting: 1,
       };
+      // registered before any request's own callbacks, so it runs before a request can see the value and abort
+      value.then(
+        () => (created.loaded = true),
+        () => {},
+      );
+      entry = created;
       this.items.set(key, entry);
       this.prune();
     } else {
@@ -65,7 +74,9 @@ export default class AsyncCache<K, V> {
     );
     let canceled = false;
     onAbort(abortController, () => {
-      if (result.abortController && !canceled) {
+      // a request that is aborted after the value loaded, like one still waiting for other tiles, gave up on work
+      // that is already done, so the value stays cached for the other requests that use it
+      if (result.abortController && !canceled && !result.loaded) {
         canceled = true;
         if (--result.waiting <= 0) {
           result.abortController?.abort();

@@ -413,6 +413,204 @@ test("maplibre v3 callback protocol gets PNG bytes", async () => {
   expect(decodePng(data).pixels[0]).toEqual(EAST);
 });
 
+describe("setupMaplibre", () => {
+  test("refuses to replace a protocol that maplibre-contour registered with the same id", () => {
+    const maplibre = fakeMaplibre();
+    const demSource = new mlcontour.DemSource({
+      id: "clash",
+      url: "https://contour.example.com/{z}/{x}/{y}.png",
+      encoding: "terrarium",
+      maxzoom: 12,
+      worker: false,
+    });
+    demSource.setupMaplibre(maplibre as any);
+    const contourProtocol =
+      maplibre.config.REGISTERED_PROTOCOLS["clash-shared"];
+    expect(contourProtocol).toBeDefined();
+    const source = new AspectSource({
+      id: "clash",
+      url: "https://example.com/{z}/{x}/{y}.png",
+      maxzoom: 12,
+      worker: false,
+    });
+    expect(source.sharedDemProtocolId).toBe("clash-shared");
+    expect(() => source.setupMaplibre(maplibre)).toThrow(
+      /"clash-shared" protocol.*different id/,
+    );
+    expect(maplibre.config.REGISTERED_PROTOCOLS["clash-shared"]).toBe(
+      contourProtocol,
+    );
+    expect(
+      maplibre.config.REGISTERED_PROTOCOLS["clash-raster"],
+    ).toBeUndefined();
+    expect(getProtocolHandler("clash-raster://1/2/3")).toBeUndefined();
+    source.remove();
+  });
+
+  test("can be called again with the same maplibre", () => {
+    const maplibre = fakeMaplibre();
+    const source = new AspectSource({
+      url: "https://example.com/{z}/{x}/{y}.png",
+      maxzoom: 12,
+      worker: false,
+    });
+    source.setupMaplibre(maplibre);
+    expect(() => source.setupMaplibre(maplibre)).not.toThrow();
+    expect(maplibre.config.REGISTERED_PROTOCOLS[source.aspectProtocolId]).toBe(
+      source.aspectProtocol,
+    );
+    source.remove();
+  });
+});
+
+test("getAspectTile rejects invalid options instead of throwing", async () => {
+  const source = new AspectSource({
+    url: "https://example.com/{z}/{x}/{y}.png",
+    maxzoom: 12,
+    worker: false,
+  });
+  let result: Promise<unknown> | undefined;
+  expect(() => {
+    result = source.getAspectTile(12, 2048, 2047, { minSlope: 95 });
+  }).not.toThrow();
+  await expect(result).rejects.toThrow(/minSlope/);
+});
+
+describe.each([
+  ["local", false],
+  ["worker", true],
+])("aborted requests, %s", (_, worker) => {
+  const makeSource = () =>
+    new AspectSource({
+      url: "https://example.com/{z}/{x}/{y}.png",
+      maxzoom: 12,
+      worker,
+      actor: worker ? fakeWorkerPair() : undefined,
+    });
+  const aborted = () => {
+    const abortController = new AbortController();
+    abortController.abort();
+    return abortController;
+  };
+
+  test("a request that is already aborted does no work", async () => {
+    const fetch = mockFetch();
+    const source = makeSource();
+    const fetchAspectTile = jest.spyOn(source.manager, "fetchAspectTile");
+    const fetchSharedDemTile = jest.spyOn(source.manager, "fetchSharedDemTile");
+    const url = (template: string) => tileUrl(template, 12, 2048, 2047);
+    await expect(
+      source.aspectProtocolV4(
+        { url: url(source.aspectProtocolUrl()), type: "image" },
+        aborted(),
+      ),
+    ).rejects.toThrow("aborted");
+    await expect(
+      source.sharedDemProtocolV4(
+        { url: url(source.sharedDemProtocolUrl), type: "arrayBuffer" },
+        aborted(),
+      ),
+    ).rejects.toThrow("aborted");
+    expect(fetchAspectTile).not.toHaveBeenCalled();
+    expect(fetchSharedDemTile).not.toHaveBeenCalled();
+    // outside of maplibre too, where the request reaches the worker
+    await expect(
+      source.getAspectTile(12, 2048, 2047, undefined, aborted()),
+    ).rejects.toThrow("aborted");
+    await expect(source.getDemTile(12, 2048, 2047, aborted())).rejects.toThrow(
+      "aborted",
+    );
+    await new Promise((resolve) => setTimeout(resolve, 10));
+    expect(fetch).not.toHaveBeenCalled();
+  });
+
+  test("a tile aborted while its bitmap is created closes the bitmap", async () => {
+    mockFetch();
+    const g = globalThis as any;
+    class FakeBitmap {
+      width = W;
+      height = W;
+      close = jest.fn();
+    }
+    let finish: () => void = () => {};
+    const bitmap = new FakeBitmap();
+    g.ImageBitmap = FakeBitmap;
+    g.ImageData = class {
+      constructor(
+        public data: Uint8ClampedArray,
+        public width: number,
+        public height: number,
+      ) {}
+    };
+    g.createImageBitmap = jest.fn(
+      () => new Promise((resolve) => (finish = () => resolve(bitmap))),
+    );
+    try {
+      const source = makeSource();
+      const abortController = new AbortController();
+      const tile = source.aspectProtocolV4(
+        {
+          url: tileUrl(source.aspectProtocolUrl(), 12, 2048, 2047),
+          type: "image",
+        },
+        abortController,
+      );
+      tile.catch(() => {});
+      for (let i = 0; i < 100 && !g.createImageBitmap.mock.calls.length; i++) {
+        await new Promise((resolve) => setTimeout(resolve, 1));
+      }
+      expect(g.createImageBitmap).toHaveBeenCalledTimes(1);
+      abortController.abort();
+      await expect(tile).rejects.toThrow("aborted");
+      expect(bitmap.close).not.toHaveBeenCalled();
+      finish();
+      await new Promise((resolve) => setTimeout(resolve, 10));
+      expect(bitmap.close).toHaveBeenCalledTimes(1);
+    } finally {
+      delete g.ImageBitmap;
+      delete g.ImageData;
+      delete g.createImageBitmap;
+    }
+  });
+
+  test("a tile that was not aborted keeps its bitmap open", async () => {
+    mockFetch();
+    const g = globalThis as any;
+    class FakeBitmap {
+      width = W;
+      height = W;
+      close = jest.fn();
+    }
+    const bitmap = new FakeBitmap();
+    g.ImageBitmap = FakeBitmap;
+    g.ImageData = class {
+      constructor(
+        public data: Uint8ClampedArray,
+        public width: number,
+        public height: number,
+      ) {}
+    };
+    g.createImageBitmap = jest.fn(async () => bitmap);
+    try {
+      const source = makeSource();
+      const response = await source.aspectProtocolV4(
+        {
+          url: tileUrl(source.aspectProtocolUrl(), 12, 2048, 2047),
+          type: "image",
+        },
+        new AbortController(),
+      );
+      expect(response.data).toBe(bitmap);
+      await new Promise((resolve) => setTimeout(resolve, 10));
+      expect(bitmap.close).not.toHaveBeenCalled();
+    } finally {
+      delete g.ImageBitmap;
+      delete g.ImageData;
+      delete g.createImageBitmap;
+    }
+  });
+});
+
 test("aspectProtocolUrl validates and encodes options", () => {
   const source = new AspectSource({
     url: "https://example.com/{z}/{x}/{y}.png",
@@ -499,6 +697,39 @@ describe.each([
       "https://contour.example.com/12/2048/2047.png",
     );
     expect(fetch).toHaveBeenCalledTimes(9);
+  });
+
+  test("an AspectSource with the same id as the contour source does not replace contour's protocol", async () => {
+    mockFetch();
+    const maplibre = fakeMaplibre();
+    const id = `same-id-${worker ? "worker" : "local"}`;
+    const demSource = new mlcontour.DemSource({
+      id,
+      url: "https://contour.example.com/{z}/{x}/{y}.png",
+      encoding: "terrarium",
+      maxzoom: 12,
+      worker: false,
+    });
+    demSource.setupMaplibre(maplibre as any);
+    expect(demSource.sharedDemProtocolUrl).toBe(`${id}-shared://{z}/{x}/{y}`);
+    const contourProtocol =
+      maplibre.config.REGISTERED_PROTOCOLS[`${id}-shared`];
+    const source = new AspectSource({
+      id,
+      url: demSource.sharedDemProtocolUrl,
+      maxzoom: 12,
+      worker,
+      actor: worker ? fakeWorkerPair() : undefined,
+    });
+    expect(source.sharedDemProtocolId).toBe(`${id}1-shared`);
+    expect(source.aspectProtocolId).toBe(`${id}1-raster`);
+    source.setupMaplibre(maplibre);
+    expect(maplibre.config.REGISTERED_PROTOCOLS[`${id}-shared`]).toBe(
+      contourProtocol,
+    );
+    // renders from contour's tiles instead of waiting on its own protocol until the request times out
+    const { pixels } = await getPng(source, 12, 2048, 2047);
+    expect(pixels.every((p) => p.join() === EAST.join())).toBe(true);
   });
 
   test("a sparse source falls back when contour's protocol answers 404", async () => {
@@ -862,6 +1093,15 @@ describe("remove()", () => {
       worker: false,
     });
     expect(next.sharedDemProtocolId).toBe("remove-test-shared");
+
+    // the removed source cannot be set up again, where it would take over the protocols of the new one
+    const nextMaplibre = fakeMaplibre();
+    expect(() => source.setupMaplibre(nextMaplibre)).toThrow(/removed/);
+    expect(nextMaplibre.config.REGISTERED_PROTOCOLS).toEqual({});
+    next.setupMaplibre(nextMaplibre);
+    expect(nextMaplibre.config.REGISTERED_PROTOCOLS["remove-test-raster"]).toBe(
+      next.aspectProtocol,
+    );
   });
 
   test("clears the caches of a local manager", async () => {

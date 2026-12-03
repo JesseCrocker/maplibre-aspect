@@ -247,3 +247,64 @@ test("fail() aborts the requests the other side was waiting for", async () => {
   // a failed worker is terminated, so nothing answers this request: stop its timeout so jest can exit
   request.abort();
 });
+
+test("a request whose abort controller is already aborted is never sent", async () => {
+  const remote = new Remote();
+  const { mainActor } = actorPair(new Local(), remote);
+  const postMessage = jest.spyOn(mainActor.dest, "postMessage");
+  const abortController = new AbortController();
+  abortController.abort();
+  await expect(
+    mainActor.send("remoteAction", [], abortController, undefined, 1, 2, 3),
+  ).rejects.toThrow("aborted");
+  expect(postMessage).not.toHaveBeenCalled();
+  expect(remote.received).toEqual([]);
+  expect(Object.keys(mainActor.callbacks)).toHaveLength(0);
+});
+
+describe("ImageBitmaps of canceled requests", () => {
+  const g = globalThis as any;
+  class FakeBitmap {
+    close = jest.fn();
+  }
+  beforeEach(() => (g.ImageBitmap = FakeBitmap));
+  afterEach(() => delete g.ImageBitmap);
+
+  test("are closed by the side that canceled the request when they arrive anyway", () => {
+    const { mainActor } = actorPair(new Local(), new Remote());
+    const bitmap = new FakeBitmap();
+    // a response that was on its way when its request was canceled has no callback left
+    mainActor.dest.onmessage!({
+      data: {
+        type: "response",
+        id: 123456,
+        response: { data: bitmap, transferrables: [bitmap] },
+        timings: {},
+      },
+    } as any);
+    expect(bitmap.close).toHaveBeenCalledTimes(1);
+  });
+
+  test("are closed by the side that ran the request instead of being sent", async () => {
+    const bitmap = new FakeBitmap();
+    let finish: () => void = () => {};
+    class Rendering {
+      render = (): Promise<any> =>
+        new Promise((resolve) => {
+          finish = () => resolve({ data: bitmap, transferrables: [bitmap] });
+        });
+    }
+    const { mainActor, workerActor } = actorPair(new Local(), new Rendering());
+    const workerPostMessage = jest.spyOn(workerActor.dest, "postMessage");
+    const abortController = new AbortController();
+    const result = mainActor.send("render", [], abortController);
+    result.catch(() => {});
+    abortController.abort();
+    await expect(result).rejects.toThrow("aborted");
+    finish();
+    await new Promise((resolve) => setTimeout(resolve, 0));
+    expect(bitmap.close).toHaveBeenCalledTimes(1);
+    expect(workerPostMessage).not.toHaveBeenCalled();
+    expect(Object.keys(workerActor.cancels)).toHaveLength(0);
+  });
+});

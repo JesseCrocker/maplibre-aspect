@@ -6,10 +6,17 @@ import {
   registerMaplibre,
   registerProtocol,
   unregisterProtocol,
+  urlScheme,
   type MaplibreProtocols,
   type ProtocolRequestParameters,
 } from "./protocols";
-import { abortable, copyDemTile, parseUrl } from "./utils";
+import {
+  abortable,
+  closeBitmap,
+  copyDemTile,
+  isAborted,
+  parseUrl,
+} from "./utils";
 import type Actor from "./actor";
 import type WorkerDispatch from "./worker-dispatch";
 import type {
@@ -171,9 +178,16 @@ export class AspectSource {
     worker?: boolean;
     actor?: Actor<WorkerDispatch>;
   }) {
+    // skip the prefixes other sources use, and any whose protocols would replace the one the DEM tiles come from,
+    // like maplibre-contour's `dem-shared` when both sources have the id "dem", which would then wait on itself
+    const demScheme = urlScheme(url);
+    const taken = (prefix: string) =>
+      used.has(prefix) ||
+      demScheme === `${prefix}-shared` ||
+      demScheme === `${prefix}-raster`;
     let protocolPrefix = id;
     let i = 1;
-    while (used.has(protocolPrefix)) {
+    while (taken(protocolPrefix)) {
       protocolPrefix = id + i++;
     }
     used.add(protocolPrefix);
@@ -222,8 +236,11 @@ export class AspectSource {
       : tile;
   }
 
-  /** Renders the RGBA pixels of an aspect tile, for use outside of maplibre. */
-  getAspectTile(
+  /**
+   * Renders the RGBA pixels of an aspect tile, for use outside of maplibre. Rejects, instead of throwing, if the
+   * options are invalid.
+   */
+  async getAspectTile(
     z: number,
     x: number,
     y: number,
@@ -242,9 +259,32 @@ export class AspectSource {
   /**
    * Adds aspect and shared DEM protocol handlers to maplibre.
    *
+   * Throws if this source was removed, or if maplibre already has a protocol with one of this source's protocol
+   * ids that something else registered, like a maplibre-contour `DemSource` created with the same `id`, instead of
+   * replacing it.
+   *
    * @param maplibre maplibre global object
    */
   setupMaplibre = (maplibre: MaplibreGlobal) => {
+    if (this.removed) {
+      throw new Error(
+        "maplibre-aspect: this AspectSource was removed, create a new one instead of setting it up again",
+      );
+    }
+    if (this.maplibres.indexOf(maplibre) < 0) {
+      const registered = maplibre.config?.REGISTERED_PROTOCOLS;
+      for (const protocolId of [
+        this.sharedDemProtocolId,
+        this.aspectProtocolId,
+      ]) {
+        if (registered?.[protocolId]) {
+          throw new Error(
+            `maplibre-aspect: maplibre already has a "${protocolId}" protocol, which something else registered, ` +
+              `like a maplibre-contour DemSource with the same id. Create the AspectSource with a different id.`,
+          );
+        }
+      }
+    }
     registerMaplibre(maplibre);
     registerProtocol(this.sharedDemProtocolId, this.sharedDemProtocol);
     registerProtocol(this.aspectProtocolId, this.aspectProtocol);
@@ -290,6 +330,7 @@ export class AspectSource {
     const timer = new Timer("main");
     let timing: Timing | undefined;
     try {
+      if (isAborted(abortController)) throw new Error("aborted");
       // settle as soon as maplibre aborts, even if other requests still wait for the same DEM tile
       const data = await abortable(
         this.manager.fetchSharedDemTile(z, x, y, abortController, timer),
@@ -318,21 +359,29 @@ export class AspectSource {
     const timer = new Timer("main");
     let timing: Timing | undefined;
     try {
+      if (isAborted(abortController)) throw new Error("aborted");
       const [z, x, y] = parseUrl(request.url);
       const options = decodeOptions(request.url);
+      const rendering = this.manager.fetchAspectTile(
+        z,
+        x,
+        y,
+        options,
+        format,
+        abortController,
+        timer,
+      );
       // settle as soon as maplibre aborts, even if other tiles still wait for the same DEM tiles, so the aborted
       // tile does not hold up maplibre's queue of image requests
-      const tile = await abortable(
-        this.manager.fetchAspectTile(
-          z,
-          x,
-          y,
-          options,
-          format,
-          abortController,
-          timer,
-        ),
-        abortController,
+      const tile = await abortable(rendering, abortController).catch(
+        (error) => {
+          // maplibre stopped waiting for the tile, so nothing will use the bitmap it may still be rendered into
+          rendering.then(
+            (late) => closeBitmap(late.data),
+            () => {},
+          );
+          throw error;
+        },
       );
       timing = timer.finish(request.url);
       return { data: tile.data };

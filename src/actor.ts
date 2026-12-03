@@ -1,6 +1,12 @@
 import { Timer } from "./performance";
 import type { IsTransferrable, Timing } from "./types";
-import { isNotFound, onAbort, withTimeout } from "./utils";
+import {
+  closeBitmap,
+  isAborted,
+  isNotFound,
+  onAbort,
+  withTimeout,
+} from "./utils";
 
 let id = 0;
 
@@ -41,6 +47,13 @@ function errorMessage(e: any): string {
   const name = typeof e.name === "string" ? e.name : "Error";
   return (
     (name && name !== "Error" ? `${name}: ${message}` : message) || "error"
+  );
+}
+
+/** Closes the `ImageBitmap`s a response carries, or would have transferred, when nothing will use them. */
+function releaseTransferrables(response: unknown) {
+  (response as IsTransferrable | undefined)?.transferrables?.forEach(
+    closeBitmap,
   );
 }
 
@@ -92,6 +105,9 @@ export default class Actor<T> {
             message.response,
             message.timings,
           );
+        } else {
+          // the request was canceled while the response was on its way, so nothing will use what it carries
+          releaseTransferrables(message.response);
         }
       } else if (message.type === "request") {
         const timer = new Timer("worker");
@@ -108,6 +124,12 @@ export default class Actor<T> {
           this.cancels[message.id] = abortController;
           try {
             const response = await request;
+            if (abortController.signal.aborted) {
+              // the other side canceled the request and stopped waiting for it, so release the response here
+              // instead of sending it
+              releaseTransferrables(response);
+              return;
+            }
             const transferrables = (response as IsTransferrable)
               ?.transferrables;
             this.postMessage(
@@ -133,8 +155,9 @@ export default class Actor<T> {
                     : undefined,
               timings: timer.finish(url),
             });
+          } finally {
+            delete this.cancels[message.id];
           }
-          delete this.cancels[message.id];
         }
       }
     };
@@ -203,6 +226,11 @@ export default class Actor<T> {
     ...args: P
   ): Promise<R> {
     if (this.failure) return Promise.reject(this.failure);
+    // the abort listener below would never run for a signal that is already aborted, so the other side would do
+    // the whole request for nothing
+    if (isAborted(abortController)) {
+      return Promise.reject(new Error("aborted"));
+    }
     const thisId = ++id;
     const value: Promise<R> = new Promise((resolve, reject) => {
       this.postMessage(

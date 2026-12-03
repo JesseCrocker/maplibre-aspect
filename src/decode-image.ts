@@ -14,16 +14,21 @@ let canvas: HTMLCanvasElement;
 let canvasContext: CanvasRenderingContext2D | null;
 
 /**
- * Parses a `raster-dem` image into a DemTile using Webcoded VideoFrame API.
+ * Parses a `raster-dem` image into a DemTile using an `ImageBitmap` drawn to an `OffscreenCanvas`.
  */
-async function decodeImageModern(
+export async function decodeImageModern(
   blob: Blob,
   encoding: Encoding,
   abortController: AbortController,
 ): Promise<DemTile> {
   const img = await createImageBitmap(blob);
-  if (isAborted(abortController)) return null as any as DemTile;
-  return decodeImageUsingOffscreenCanvas(img, encoding);
+  try {
+    if (isAborted(abortController)) return null as any as DemTile;
+    return decodeImageUsingOffscreenCanvas(img, encoding);
+  } finally {
+    // release the decoded pixels now instead of whenever the bitmap is garbage collected
+    img.close();
+  }
 }
 
 function decodeImageUsingOffscreenCanvas(
@@ -44,14 +49,26 @@ function decodeImageUsingOffscreenCanvas(
  * Parses a `raster-dem` image into a DemTile using webcodec VideoFrame API which works
  * even when browsers disable/degrade the canvas getImageData API as a privacy protection.
  */
-async function decodeImageVideoFrame(
+export async function decodeImageVideoFrame(
   blob: Blob,
   encoding: Encoding,
   abortController: AbortController,
 ): Promise<DemTile> {
   const img = await createImageBitmap(blob);
-  if (isAborted(abortController)) return null as any as DemTile;
+  try {
+    if (isAborted(abortController)) return null as any as DemTile;
+    return await decodeBitmapVideoFrame(img, encoding, abortController);
+  } finally {
+    // release the decoded pixels now instead of whenever the bitmap is garbage collected
+    img.close();
+  }
+}
 
+async function decodeBitmapVideoFrame(
+  img: ImageBitmap,
+  encoding: Encoding,
+  abortController: AbortController,
+): Promise<DemTile> {
   const vf = new VideoFrame(img, { timestamp: 0 });
   try {
     // formats we can handle: BGRX, BGRA, RGBA, RGBX

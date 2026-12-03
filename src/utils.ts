@@ -95,7 +95,7 @@ const MAX_TIMEOUT_MS = 2 ** 31 - 1;
 
 /**
  * Rejects when `value` takes longer than `timeoutMs` milliseconds, aborting `abortController`, or when
- * `abortController` is aborted. A `timeoutMs` of `Infinity` only rejects when aborted.
+ * `abortController` is aborted, including when it already was. A `timeoutMs` of `Infinity` only rejects when aborted.
  */
 export function withTimeout<T>(
   timeoutMs: number,
@@ -103,6 +103,11 @@ export function withTimeout<T>(
   abortController?: AbortController,
   description?: string,
 ): Promise<T> {
+  // an abort listener added to a signal that is already aborted never runs
+  if (isAborted(abortController)) {
+    value.catch(() => {});
+    return Promise.reject(new Error("aborted"));
+  }
   let reject: (error: Error) => void = () => {};
   const timeout =
     timeoutMs < Infinity
@@ -139,11 +144,17 @@ export function abortable<T>(
   value: Promise<T>,
   abortController: AbortController,
 ): Promise<T> {
-  if (isAborted(abortController)) {
-    value.catch(() => {});
-    return Promise.reject(new Error("aborted"));
-  }
   return withTimeout(Infinity, value, abortController);
+}
+
+/**
+ * Closes `value` if it is an `ImageBitmap`, which otherwise holds on to its pixels until it is garbage collected.
+ * Ignores anything else.
+ */
+export function closeBitmap(value: unknown) {
+  if (typeof ImageBitmap !== "undefined" && value instanceof ImageBitmap) {
+    value.close();
+  }
 }
 
 export function onAbort(

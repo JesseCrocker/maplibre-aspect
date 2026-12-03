@@ -176,11 +176,11 @@ map.addSource("dem", {
 
 For a `sparse` source, the shared DEM protocol also fills in the tiles the tileset does not have: it builds them from the closest lower zoom that it has, with bicubic interpolation, and encodes them with the source's `encoding`. Unknown elevations in those tiles are encoded as the encoding's lowest value, `(0, 0, 0)` (-32768 m for terrarium, -10000 m for mapbox), the usual nodata value, so they match the tileset's own tiles next to them. So a `raster-dem` source can set `maxzoom` to the highest zoom of the tileset without errors or seams in hillshading where the tileset stops at a lower zoom. (maplibre-contour's shared DEM protocol answers those tiles with a 404, so this only applies to the protocol an `AspectSource` vends.)
 
-Its protocols are `<id>-shared://{z}/{x}/{y}` for DEM tiles and `<id>-raster://{z}/{x}/{y}?...` for aspect tiles, with `id` defaulting to `"aspect"`. A second `AspectSource` with the same `id` gets a numbered prefix, so they never collide, and the defaults never collide with maplibre-contour's `dem-shared` and `dem-contour` protocols. Like maplibre, maplibre-aspect takes everything before the first `://` of a url as its protocol, so ids like `my_dem` work. A 404 from another plugin's protocol reaches maplibre as a missing tile, even when it lost its HTTP status crossing a web worker.
+Its protocols are `<id>-shared://{z}/{x}/{y}` for DEM tiles and `<id>-raster://{z}/{x}/{y}?...` for aspect tiles, with `id` defaulting to `"aspect"`. A second `AspectSource` with the same `id` gets a numbered prefix, so they never collide, and the defaults never collide with maplibre-contour's `dem-shared` and `dem-contour` protocols. An `AspectSource` whose url uses the protocol it would register itself, like maplibre-contour's `dem-shared` when both sources have the id `dem`, gets a numbered prefix too. `setupMaplibre` throws instead of replacing a protocol that something else registered with maplibre under one of its names, like a maplibre-contour `DemSource` with the same `id` whose shared DEM protocol the `AspectSource` does not use, so give the two sources different ids. Like maplibre, maplibre-aspect takes everything before the first `://` of a url as its protocol, so ids like `my_dem` work. A 404 from another plugin's protocol reaches maplibre as a missing tile, even when it lost its HTTP status crossing a web worker.
 
 ## Removing a source
 
-`aspectSource.remove()` releases the DEM tiles it cached, in the web worker or on the main thread, and removes its protocols from every maplibre passed to `setupMaplibre`, so its protocol id can be used again. Remove the map sources that use it first, and don't call `setupMaplibre` on it again afterwards. Prefer one `AspectSource` per DEM source, reused across maps, to recreating it.
+`aspectSource.remove()` releases the DEM tiles it cached, in the web worker or on the main thread, and removes its protocols from every maplibre passed to `setupMaplibre`, so its protocol id can be used again. Remove the map sources that use it first. Calling `setupMaplibre` on it afterwards throws, so create a new `AspectSource` instead. Prefer one `AspectSource` per DEM source, reused across maps, to recreating it.
 
 ## Content Security Policy and server-side rendering
 
@@ -188,7 +188,7 @@ The web worker is created from a `blob:` URL. If a Content Security Policy block
 
 ## Other APIs
 
-- `aspectSource.getAspectTile(z, x, y, options?)` resolves with the RGBA pixels of an aspect tile, `{width, height, data: Uint8ClampedArray}`, for use outside of maplibre.
+- `aspectSource.getAspectTile(z, x, y, options?)` resolves with the RGBA pixels of an aspect tile, `{width, height, data: Uint8ClampedArray}`, for use outside of maplibre. It rejects, rather than throws, when the options are invalid.
 - `aspectSource.getDemTile(z, x, y)` resolves with a decoded DEM tile, `{width, height, data: Float32Array}` of elevations in meters. It is a copy that you may change or transfer.
 - `aspectSource.onTiming(callback)` reports how long each tile took and where the time went.
 - `mlaspect.computeGradients`, `mlaspect.aspectDegrees`, `mlaspect.buildColorLut` and `mlaspect.renderAspect` are the building blocks of the rendering, and `mlaspect.HeightTile`, `mlaspect.LocalDemManager`, `mlaspect.decodeParsedImage` and `mlaspect.encodePng` are exposed for advanced use.
