@@ -1,0 +1,11 @@
+dist
+node_modules
+logs
+*.log
+npm-debug.log*
+.DS_Store
+test-project*/package-lock.json
+screenshots
+coverage
+test-project/out
+test-project/*.tgz

@@ -1,0 +1,151 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <title>maplibre-aspect with maplibre-contour</title>
+    <meta
+      name="viewport"
+      content="initial-scale=1,maximum-scale=1,user-scalable=no"
+    />
+    <script src="https://unpkg.com/maplibre-gl@5.24.1/dist/maplibre-gl.js"></script>
+    <script src="https://unpkg.com/maplibre-contour@0.2.0/dist/index.min.js"></script>
+    <!-- use https://unpkg.com/maplibre-aspect@0.1.0/dist/index.min.js once published -->
+    <script src="./dist/index.js"></script>
+    <link
+      href="https://unpkg.com/maplibre-gl@5.24.1/dist/maplibre-gl.css"
+      rel="stylesheet"
+    />
+    <style>
+      body {
+        margin: 0;
+        padding: 0;
+      }
+      #map {
+        position: absolute;
+        top: 0;
+        bottom: 0;
+        width: 100%;
+      }
+    </style>
+  </head>
+  <body>
+    <div id="map"></div>
+    <script>
+      // maplibre-contour fetches and caches the DEM tiles...
+      var demSource = new mlcontour.DemSource({
+        url: "https://tiles.mapterhorn.com/{z}/{x}/{y}.webp",
+        encoding: "terrarium",
+        maxzoom: 17,
+        sparse: true,
+      });
+      demSource.setupMaplibre(maplibregl);
+
+      // ...and maplibre-aspect renders aspect from the same cached tiles through contour's shared DEM protocol
+      var aspectSource = new mlaspect.AspectSource({
+        url: demSource.sharedDemProtocolUrl,
+        encoding: "terrarium",
+        maxzoom: 17,
+        sparse: true,
+      });
+      aspectSource.setupMaplibre(maplibregl);
+
+      var map = new maplibregl.Map({
+        container: "map",
+        zoom: 13.5,
+        center: [7.6586, 45.9766],
+        hash: true,
+        style: {
+          version: 8,
+          glyphs: "https://demotiles.maplibre.org/font/{fontstack}/{range}.pbf",
+          sources: {
+            dem: {
+              type: "raster-dem",
+              encoding: "terrarium",
+              // aspectSource's shared DEM protocol reads through to maplibre-contour's cache, and fills in the
+              // tiles Mapterhorn does not have above z12 so hillshading has no gaps
+              tiles: [aspectSource.sharedDemProtocolUrl],
+              maxzoom: 17,
+              tileSize: 512,
+              attribution:
+                "<a href='https://mapterhorn.com/attribution'>© Mapterhorn</a>",
+            },
+            aspect: {
+              type: "raster",
+              tiles: [
+                aspectSource.aspectProtocolUrl({
+                  colors: mlaspect.colorSchemes.hueWheel,
+                  minSlope: 2,
+                }),
+              ],
+              maxzoom: 17,
+              tileSize: 512,
+              attribution:
+                "<a href='https://mapterhorn.com/attribution'>© Mapterhorn</a>",
+            },
+            contours: {
+              type: "vector",
+              tiles: [
+                demSource.contourProtocolUrl({
+                  thresholds: {
+                    // zoom: [minor, major]
+                    11: [200, 1000],
+                    12: [100, 500],
+                    14: [50, 200],
+                    15: [20, 100],
+                  },
+                  overzoom: 1,
+                }),
+              ],
+              maxzoom: 17,
+            },
+          },
+          layers: [
+            {
+              id: "background",
+              type: "background",
+              paint: { "background-color": "#fff" },
+            },
+            {
+              id: "aspect",
+              type: "raster",
+              source: "aspect",
+              paint: { "raster-opacity": 0.5 },
+            },
+            {
+              id: "hills",
+              type: "hillshade",
+              source: "dem",
+              paint: { "hillshade-exaggeration": 0.3 },
+            },
+            {
+              id: "contours",
+              type: "line",
+              source: "contours",
+              "source-layer": "contours",
+              paint: {
+                "line-color": "rgba(0,0,0, 50%)",
+                "line-width": ["match", ["get", "level"], 1, 1, 0.5],
+              },
+              layout: { "line-join": "round" },
+            },
+            {
+              id: "contour-text",
+              type: "symbol",
+              source: "contours",
+              "source-layer": "contours",
+              filter: [">", ["get", "level"], 0],
+              paint: { "text-halo-color": "white", "text-halo-width": 1 },
+              layout: {
+                "symbol-placement": "line",
+                "text-size": 10,
+                "text-field": ["concat", ["number-format", ["get", "ele"], {}], "m"],
+                "text-font": ["Noto Sans Bold"],
+              },
+            },
+          ],
+        },
+      });
+      map.addControl(new maplibregl.NavigationControl());
+    </script>
+  </body>
+</html>

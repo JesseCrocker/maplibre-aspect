@@ -1,0 +1,12 @@
+{
+  "extends": "./tsconfig.json",
+  "compilerOptions": {
+    "strict": true,
+    "module": "NodeNext",
+    "moduleResolution": "NodeNext",
+    "types": [],
+    "noEmit": true
+  },
+  "include": ["dist/index.d.ts", "dist/index.d.cts"],
+  "exclude": []
+}

@@ -1,0 +1,100 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <title>maplibre-aspect with maplibre-gl v6</title>
+    <meta
+      name="viewport"
+      content="initial-scale=1,maximum-scale=1,user-scalable=no"
+    />
+    <link
+      href="https://unpkg.com/maplibre-gl@6.20.0/dist/maplibre-gl.css"
+      rel="stylesheet"
+    />
+    <style>
+      body {
+        margin: 0;
+        padding: 0;
+      }
+      #map {
+        position: absolute;
+        top: 0;
+        bottom: 0;
+        width: 100%;
+      }
+    </style>
+  </head>
+  <body>
+    <div id="map"></div>
+    <script type="module">
+      import * as maplibregl from "https://unpkg.com/maplibre-gl@6.20.0/dist/maplibre-gl.mjs";
+      // use https://unpkg.com/maplibre-aspect@0.1.0/dist/index.mjs once published
+      import mlaspect from "./dist/index.mjs";
+
+      const aspectSource = new mlaspect.AspectSource({
+        url: "https://tiles.mapterhorn.com/{z}/{x}/{y}.webp",
+        encoding: "terrarium",
+        maxzoom: 17,
+        sparse: true,
+      });
+      aspectSource.setupMaplibre(maplibregl);
+      window.aspectSource = aspectSource;
+
+      const map = new maplibregl.Map({
+        container: "map",
+        zoom: 12,
+        center: [7.6586, 45.9766],
+        hash: true,
+        style: {
+          version: 8,
+          sources: {
+            dem: {
+              type: "raster-dem",
+              encoding: "terrarium",
+              tiles: [aspectSource.sharedDemProtocolUrl],
+              maxzoom: 17,
+              tileSize: 512,
+              attribution:
+                "<a href='https://mapterhorn.com/attribution'>© Mapterhorn</a>",
+            },
+            aspect: {
+              type: "raster",
+              tiles: [
+                aspectSource.aspectProtocolUrl({
+                  colors: {
+                    type: "discrete",
+                    ranges: [
+                      { min: 315, max: 45, color: "#2166ac" },
+                      { min: 45, max: 135, color: "#a6dba0" },
+                      { min: 135, max: 225, color: "#b2182b" },
+                      { min: 225, max: 315, color: "#fddbc7" },
+                    ],
+                  },
+                }),
+              ],
+              maxzoom: 17,
+              tileSize: 512,
+              attribution:
+                "<a href='https://mapterhorn.com/attribution'>© Mapterhorn</a>",
+            },
+          },
+          layers: [
+            {
+              id: "aspect",
+              type: "raster",
+              source: "aspect",
+              paint: { "raster-opacity": 0.7 },
+            },
+            {
+              id: "hills",
+              type: "hillshade",
+              source: "dem",
+              paint: { "hillshade-exaggeration": 0.3 },
+            },
+          ],
+        },
+      });
+      window.map = map;
+    </script>
+  </body>
+</html>
