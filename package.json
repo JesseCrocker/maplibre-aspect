@@ -1,0 +1,88 @@
+{
+  "name": "maplibre-aspect",
+  "version": "0.1.0",
+  "description": "Render slope aspect raster tiles client-side from raster elevation tiles in maplibre-gl-js",
+  "unpkg": "dist/index.min.js",
+  "main": "dist/index.cjs",
+  "module": "dist/index.mjs",
+  "types": "dist/index.d.ts",
+  "exports": {
+    ".": {
+      "import": {
+        "types": "./dist/index.d.ts",
+        "default": "./dist/index.mjs"
+      },
+      "require": {
+        "types": "./dist/index.d.cts",
+        "default": "./dist/index.cjs"
+      },
+      "default": {
+        "types": "./dist/index.d.ts",
+        "default": "./dist/index.mjs"
+      }
+    },
+    "./dist/*": "./dist/*",
+    "./package.json": "./package.json"
+  },
+  "scripts": {
+    "build": "rm -rf dist && rollup -c && tsc --project tsconfig.dist.json",
+    "test-build": "rm -rf test-project/node_modules test-project/package-lock.json test-project/*.tgz && npm pack --pack-destination test-project && cd test-project && mv maplibre-aspect-*.tgz maplibre-aspect.tgz && attw maplibre-aspect.tgz && npm i && npm test",
+    "test-browser": "node scripts/browser-test.mjs",
+    "jest": "jest",
+    "jest:watch": "jest --watch",
+    "test": "run-p typecheck lint jest checkformat",
+    "lint": "eslint src",
+    "format": "prettier src --write",
+    "checkformat": "prettier src --check",
+    "typecheck": "tsc --noEmit",
+    "prepublishOnly": "npm run test && npm run build"
+  },
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/JesseCrocker/maplibre-aspect.git"
+  },
+  "keywords": [
+    "maplibre",
+    "maplibre-gl",
+    "aspect",
+    "slope",
+    "terrain",
+    "dem",
+    "elevation"
+  ],
+  "type": "module",
+  "author": "Jesse Crocker",
+  "license": "BSD-3-Clause",
+  "homepage": "https://github.com/JesseCrocker/maplibre-aspect",
+  "files": [
+    "build/",
+    "dist/index.*",
+    "src/",
+    "!src/**/*.test.ts",
+    "!src/setup-jest.ts"
+  ],
+  "devDependencies": {
+    "@arethetypeswrong/cli": "0.18.5",
+    "@rollup/plugin-commonjs": "^29.0.3",
+    "@rollup/plugin-node-resolve": "^16.0.3",
+    "@rollup/plugin-terser": "^1.0.2",
+    "@rollup/plugin-typescript": "12.3.1",
+    "@types/jest": "^30.0.0",
+    "@types/node": "^22.20.7",
+    "@types/pngjs": "^6.0.5",
+    "eslint": "^10.16.0",
+    "eslint-config-prettier": "^10.1.9",
+    "jest": "^30.5.2",
+    "maplibre-contour": "^0.2.0",
+    "npm-run-all": "^4.1.5",
+    "pngjs": "^7.0.0",
+    "prettier": "^3.10.1",
+    "puppeteer-core": "^26.0.0",
+    "rollup": "^4.69.3",
+    "rollup-plugin-dts": "6.5.1",
+    "ts-jest": "^29.4.15",
+    "tslib": "^2.9.1",
+    "typescript": "^5.9.3",
+    "typescript-eslint": "^8.74.0"
+  }
+}

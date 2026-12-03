@@ -1,0 +1,223 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <title>maplibre-aspect</title>
+    <meta
+      name="viewport"
+      content="initial-scale=1,maximum-scale=1,user-scalable=no"
+    />
+    <script src="https://unpkg.com/maplibre-gl@5.24.1/dist/maplibre-gl.js"></script>
+    <!-- use https://unpkg.com/maplibre-aspect@0.1.0/dist/index.min.js once published -->
+    <script src="./dist/index.js"></script>
+    <link
+      href="https://unpkg.com/maplibre-gl@5.24.1/dist/maplibre-gl.css"
+      rel="stylesheet"
+    />
+    <style>
+      body {
+        margin: 0;
+        padding: 0;
+        font:
+          13px/1.4 system-ui,
+          -apple-system,
+          "Segoe UI",
+          sans-serif;
+      }
+      #map {
+        position: absolute;
+        top: 0;
+        bottom: 0;
+        width: 100%;
+      }
+      #panel {
+        position: absolute;
+        top: 10px;
+        left: 10px;
+        width: 220px;
+        max-width: calc(100% - 52px);
+        padding: 10px 12px;
+        background: rgba(255, 255, 255, 0.92);
+        border-radius: 6px;
+        box-shadow: 0 1px 4px rgba(0, 0, 0, 0.3);
+      }
+      #panel h1 {
+        margin: 0 0 8px;
+        font-size: 15px;
+      }
+      #panel label {
+        display: block;
+        margin: 8px 0 2px;
+        font-weight: 600;
+      }
+      #panel select,
+      #panel input[type="range"] {
+        width: 100%;
+      }
+      #legend {
+        display: block;
+        margin: 10px auto 0;
+      }
+    </style>
+  </head>
+  <body>
+    <div id="map"></div>
+    <div id="panel">
+      <h1>Slope aspect</h1>
+      <label for="scheme">Colors</label>
+      <select id="scheme">
+        <option value="eightDirections">8 directions (discrete)</option>
+        <option value="fourDirections">4 directions (discrete)</option>
+        <option value="hueWheel">Hue wheel (ramp)</option>
+        <option value="warmCool">South warm, north cool (ramp)</option>
+      </select>
+      <label for="opacity">Opacity <span id="opacity-value"></span></label>
+      <input id="opacity" type="range" min="0" max="1" step="0.05" value="0.6" />
+      <label for="min-slope">Flat below <span id="min-slope-value"></span></label>
+      <input id="min-slope" type="range" min="0" max="20" step="0.5" value="2" />
+      <canvas id="legend" width="140" height="140"></canvas>
+    </div>
+    <script>
+      var schemes = {
+        eightDirections: mlaspect.colorSchemes.eightDirections,
+        fourDirections: mlaspect.colorSchemes.fourDirections,
+        hueWheel: mlaspect.colorSchemes.hueWheel,
+        // a ramp interpolated across a range: north-facing slopes blue, through white, to south-facing red
+        warmCool: {
+          type: "ramp",
+          stops: [
+            [0, "#2166ac"],
+            [90, "#f7f7f7"],
+            [180, "#b2182b"],
+            [270, "#f7f7f7"],
+            [360, "#2166ac"],
+          ],
+        },
+      };
+
+      // Mapterhorn has terrarium tiles up to z12 everywhere, and up to z17 where higher resolution data is
+      // available, so it is a sparse tileset
+      var aspectSource = new mlaspect.AspectSource({
+        url: "https://tiles.mapterhorn.com/{z}/{x}/{y}.webp",
+        encoding: "terrarium",
+        maxzoom: 17,
+        sparse: true,
+      });
+
+      // calls maplibregl.addProtocol for the shared DEM and aspect protocols
+      aspectSource.setupMaplibre(maplibregl);
+
+      function aspectOptions() {
+        return {
+          colors: schemes[document.getElementById("scheme").value],
+          minSlope: Number(document.getElementById("min-slope").value),
+          flatColor: "transparent",
+        };
+      }
+
+      var map = new maplibregl.Map({
+        container: "map",
+        zoom: 13,
+        center: [7.6586, 45.9766],
+        hash: true,
+        style: {
+          version: 8,
+          sources: {
+            dem: {
+              type: "raster-dem",
+              encoding: "terrarium",
+              // share cached DEM tiles with the aspect layer
+              tiles: [aspectSource.sharedDemProtocolUrl],
+              maxzoom: 17,
+              tileSize: 512,
+              attribution:
+                "<a href='https://mapterhorn.com/attribution'>© Mapterhorn</a>",
+            },
+            aspect: {
+              type: "raster",
+              tiles: [aspectSource.aspectProtocolUrl(aspectOptions())],
+              maxzoom: 17,
+              tileSize: 512,
+              attribution:
+                "<a href='https://mapterhorn.com/attribution'>© Mapterhorn</a>",
+            },
+          },
+          layers: [
+            {
+              id: "background",
+              type: "background",
+              paint: { "background-color": "#fff" },
+            },
+            {
+              id: "aspect",
+              type: "raster",
+              source: "aspect",
+              paint: { "raster-opacity": 0.6 },
+            },
+            {
+              id: "hills",
+              type: "hillshade",
+              source: "dem",
+              paint: { "hillshade-exaggeration": 0.35 },
+            },
+          ],
+        },
+      });
+      map.addControl(new maplibregl.NavigationControl());
+
+      function drawLegend() {
+        var options = aspectOptions();
+        var scheme = mlaspect.normalizeColorScheme(options.colors);
+        var canvas = document.getElementById("legend");
+        var ctx = canvas.getContext("2d");
+        var cx = canvas.width / 2,
+          cy = canvas.height / 2,
+          r = cx - 14;
+        ctx.clearRect(0, 0, canvas.width, canvas.height);
+        for (var deg = 0; deg < 360; deg++) {
+          var c = mlaspect.colorForAspect(scheme, deg + 0.5);
+          ctx.fillStyle = "rgba(" + c[0] + "," + c[1] + "," + c[2] + "," + c[3] / 255 + ")";
+          ctx.beginPath();
+          ctx.moveTo(cx, cy);
+          // compass bearings start at north and go clockwise
+          var a0 = ((deg - 90) * Math.PI) / 180,
+            a1 = ((deg + 1.5 - 90) * Math.PI) / 180;
+          ctx.arc(cx, cy, r, a0, a1);
+          ctx.closePath();
+          ctx.fill();
+        }
+        ctx.fillStyle = "#222";
+        ctx.font = "bold 11px system-ui, sans-serif";
+        ctx.textAlign = "center";
+        ctx.textBaseline = "middle";
+        ctx.fillText("N", cx, 6);
+        ctx.fillText("S", cx, canvas.height - 6);
+        ctx.fillText("E", canvas.width - 6, cy);
+        ctx.fillText("W", 6, cy);
+      }
+
+      function update() {
+        document.getElementById("opacity-value").textContent =
+          document.getElementById("opacity").value;
+        document.getElementById("min-slope-value").textContent =
+          document.getElementById("min-slope").value + "°";
+        drawLegend();
+      }
+
+      document.getElementById("scheme").addEventListener("change", function () {
+        map.getSource("aspect").setTiles([aspectSource.aspectProtocolUrl(aspectOptions())]);
+        update();
+      });
+      document.getElementById("min-slope").addEventListener("change", function () {
+        map.getSource("aspect").setTiles([aspectSource.aspectProtocolUrl(aspectOptions())]);
+        update();
+      });
+      document.getElementById("min-slope").addEventListener("input", update);
+      document.getElementById("opacity").addEventListener("input", function (e) {
+        map.setPaintProperty("aspect", "raster-opacity", Number(e.target.value));
+        update();
+      });
+      update();
+    </script>
+  </body>
+</html>

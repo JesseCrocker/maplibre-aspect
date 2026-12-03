@@ -1,0 +1,21 @@
+{
+  "name": "test-project",
+  "version": "1.0.0",
+  "private": true,
+  "description": "Checks that the packed maplibre-aspect package type checks, bundles and runs as a dependency",
+  "scripts": {
+    "test": "npm run test-bundler && npm run test-node16 && npm run test-nodenext && npm run test-node10 && npm run test-package",
+    "test-bundler": "tsc --noEmit && esbuild index.ts --bundle --outfile=/dev/null",
+    "test-node16": "rm -rf out/node16 && tsc -p tsconfig.node16.json && node out/node16/esm.mjs && node out/node16/cjs.cjs && node out/node16/cjs-default.cjs",
+    "test-nodenext": "rm -rf out/nodenext && tsc -p tsconfig.nodenext.json && node out/nodenext/esm.mjs && node out/nodenext/cjs.cjs && node out/nodenext/cjs-default.cjs",
+    "test-node10": "rm -rf out/node10 && tsc -p tsconfig.node10.json && node out/node10/index.js",
+    "test-package": "node check-package.mjs && node require.cjs"
+  },
+  "dependencies": {
+    "esbuild": "0.28.2",
+    "maplibre-aspect": "file:maplibre-aspect.tgz",
+    "maplibre-contour": "0.2.0",
+    "maplibre-gl": "5.24.1",
+    "typescript": "5.9.3"
+  }
+}
