@@ -203,7 +203,7 @@ maplibre-gl v4 and later get aspect tiles as `ImageBitmap`s, with nothing to enc
 - `npm run build` builds `dist/`.
 - `npm run test-build` (after `npm run build`) packs the package, checks it with [arethetypeswrong](https://github.com/arethetypeswrong/arethetypeswrong.github.io), and installs the tarball in `test-project/` to type check, bundle and run it with several module resolutions.
 - `npm run test-browser` (after `npm run build`) loads the demo pages in headless Chrome against live Mapterhorn tiles and checks that aspect tiles render. It needs a local Chrome or Chromium (set `CHROME_PATH`) and network access, so it is not run in CI.
-- `npm run build-site` (after `npm run build`) copies the demo pages and the bundles they load into `_site/`. The [Pages workflow](./.github/workflows/pages.yml) does this on every push to `main` and deploys `_site/` to the [live examples](https://jessecrocker.github.io/maplibre-aspect/), so they always run the code on `main`. Pull requests build the site without deploying it.
+- `npm run build-site` (after `npm run build`) copies the demo pages and the bundles they load into `_site/`. On every push to `main`, the [Pages workflow](./.github/workflows/pages.yml) runs `npm test`, builds the site the same way and, if the tests pass, deploys `_site/` to the [live examples](https://jessecrocker.github.io/maplibre-aspect/), so they run the code on `main`. Pull requests build the site without deploying it.
 
 # How it works
 

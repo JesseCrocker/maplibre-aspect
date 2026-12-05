@@ -1,4 +1,4 @@
-# Builds the package from source and deploys the demo pages to GitHub Pages, at
+# Tests and builds the package from source and deploys the demo pages to GitHub Pages, at
 # https://jessecrocker.github.io/maplibre-aspect/. Pull requests build the site to check it, without deploying.
 
 name: Pages
@@ -27,6 +27,8 @@ jobs:
           node-version: 24.x
           cache: "npm"
       - run: npm ci
+      # the CI workflow runs separately, so test here too to never deploy a commit that fails its tests
+      - run: npm test
       - run: npm run build
       # copies the demo pages and the bundles they load into _site/
       - run: npm run build-site
