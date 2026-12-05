@@ -9,7 +9,8 @@
     />
     <script src="https://unpkg.com/maplibre-gl@5.24.1/dist/maplibre-gl.js"></script>
     <script src="https://unpkg.com/maplibre-contour@0.2.0/dist/index.min.js"></script>
-    <!-- use https://unpkg.com/maplibre-aspect@0.1.0/dist/index.min.js once published -->
+    <!-- the build of this repository, which can be ahead of the latest release. To copy this page,
+    load the latest release from npm instead: https://unpkg.com/maplibre-aspect/dist/index.min.js -->
     <script src="./dist/index.js"></script>
     <link
       href="https://unpkg.com/maplibre-gl@5.24.1/dist/maplibre-gl.css"
@@ -26,10 +27,40 @@
         bottom: 0;
         width: 100%;
       }
+      #links {
+        position: absolute;
+        top: 10px;
+        left: 10px;
+        max-width: calc(100% - 64px);
+        padding: 8px 12px;
+        background: rgba(255, 255, 255, 0.92);
+        border-radius: 6px;
+        box-shadow: 0 1px 4px rgba(0, 0, 0, 0.3);
+        font:
+          13px/1.5 system-ui,
+          -apple-system,
+          "Segoe UI",
+          sans-serif;
+        color: #555;
+      }
+      #links strong {
+        color: #222;
+      }
+      #links a {
+        color: #0b62a4;
+        white-space: nowrap;
+      }
     </style>
   </head>
   <body>
     <div id="map"></div>
+    <div id="links">
+      <strong>Slope aspect with maplibre-contour</strong><br />
+      <a href="https://github.com/JesseCrocker/maplibre-aspect">maplibre-aspect on GitHub</a><br />
+      More examples:
+      <a href="./index.html">color schemes</a>,
+      <a href="./maplibre-v6.html">maplibre-gl v6</a>
+    </div>
     <script>
       // maplibre-contour fetches and caches the DEM tiles...
       var demSource = new mlcontour.DemSource({

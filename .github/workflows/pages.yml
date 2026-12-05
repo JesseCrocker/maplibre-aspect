@@ -1,0 +1,51 @@
+# Tests and builds the package from source and deploys the demo pages to GitHub Pages, at
+# https://jessecrocker.github.io/maplibre-aspect/. Pull requests build the site to check it, without deploying.
+
+name: Pages
+
+on:
+  push:
+    branches: ["main"]
+  pull_request:
+    branches: ["main"]
+  workflow_dispatch:
+
+# one deployment at a time, and let a deployment that has started finish so the live site is never left half updated
+concurrency:
+  group: pages-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 24.x
+          cache: "npm"
+      - run: npm ci
+      # the CI workflow runs separately, so test here too to never deploy a commit that fails its tests
+      - run: npm test
+      - run: npm run build
+      # copies the demo pages and the bundles they load into _site/
+      - run: npm run build-site
+      - uses: actions/upload-pages-artifact@v5
+        with:
+          path: _site/
+
+  deploy:
+    if: github.ref == 'refs/heads/main'
+    needs: build
+    runs-on: ubuntu-latest
+    permissions:
+      pages: write
+      id-token: write
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    steps:
+      - id: deployment
+        uses: actions/deploy-pages@v5
